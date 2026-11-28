@@ -1,7 +1,7 @@
 export interface OperationError {
   id: string;
   timestamp: Date;
-  resourceId: string;
+  gameEntryId: string;
   operation: string;
   cause: string;
 }

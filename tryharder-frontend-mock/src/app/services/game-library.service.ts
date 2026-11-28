@@ -1,10 +1,8 @@
-import { Injectable, signal } from '@angular/core';
+import { Injectable, inject, signal } from '@angular/core';
 import { GameLibraryEntry } from '../models/game-entry.model';
-import { Game } from '../models/game.model';
-import { Platform } from '../models/platform.model';
 import { MOCK_ENTRIES } from '../mock-data/mock-entries';
-import { MOCK_GAMES } from '../mock-data/mock-games';
-import { MOCK_PLATFORMS } from '../mock-data/mock-platforms';
+import { GameService } from './game.service';
+import { OperationErrorService } from './operation-error.service';
 
 export type EntryScope = 'MINE' | 'ALL';
 
@@ -18,29 +16,15 @@ export interface EntryFilter {
 @Injectable({ providedIn: 'root' })
 export class GameLibraryService {
   private _entries = signal<GameLibraryEntry[]>(MOCK_ENTRIES);
-  private _games = signal<Game[]>(MOCK_GAMES);
-  private _platforms = signal<Platform[]>(MOCK_PLATFORMS);
+  private gameService = inject(GameService);
+  private operationErrorService = inject(OperationErrorService);
 
   get entries() {
     return this._entries.asReadonly();
   }
-  get games() {
-    return this._games.asReadonly();
-  }
-  get platforms() {
-    return this._platforms.asReadonly();
-  }
 
   getEntryById(id: string): GameLibraryEntry | undefined {
     return this._entries().find((e) => e.id === id && !e.deletedAt);
-  }
-
-  getGame(id: string): Game | undefined {
-    return this._games().find((g) => g.id === id);
-  }
-
-  getPlatform(id: string): Platform | undefined {
-    return this._platforms().find((p) => p.id === id);
   }
 
   search(
@@ -54,7 +38,7 @@ export class GameLibraryService {
       if (entry.deletedAt) return false;
       if (!showAll && entry.userId !== userId) return false;
 
-      const game = this._games().find((g) => g.id === entry.gameId);
+      const game = this.gameService.getGame(entry.gameId);
       if (filter.title && game && !game.title.toLowerCase().includes(filter.title.toLowerCase())) {
         return false;
       }
@@ -65,7 +49,15 @@ export class GameLibraryService {
     });
   }
 
-  createEntry(gameId: string, platformId: string, userId: string): GameLibraryEntry {
+  createEntry(gameId: string, platformId: string, userId: string): GameLibraryEntry | undefined {
+    const duplicate = this.findDuplicate(gameId, platformId, userId);
+    if (duplicate) {
+      this.operationErrorService.recordError(
+        duplicate.id, 'Create entry', 'This game is already in your library on this platform.',
+      );
+      return undefined;
+    }
+
     const now = new Date();
     const entry: GameLibraryEntry = {
       id: crypto.randomUUID(),
@@ -88,6 +80,34 @@ export class GameLibraryService {
     id: string,
     patch: Partial<Omit<GameLibraryEntry, 'id' | 'userId' | 'createdAt'>>,
   ): GameLibraryEntry | undefined {
+    const entry = this.getEntryById(id);
+    if (!entry) return undefined;
+
+    const playtime = patch.playtimeMinutes ?? entry.playtimeMinutes;
+    const status = patch.status ?? entry.status;
+    let cause = '';
+    let operation = 'Edit entry';
+
+    if (playtime < 0) {
+      cause = 'Playtime cannot be negative.';
+    } else if (!Number.isInteger(playtime)) {
+      cause = 'Playtime must be a whole number of minutes.';
+    } else if (status === 'PLATINUM' && playtime < 60 * 60) {
+      if (entry.status !== 'PLATINUM') {
+        operation = 'Mark as platinum';
+        cause = 'Playtime must be at least 60 h.';
+      } else {
+        cause = 'A platinum entry must keep at least 60 h of playtime.';
+      }
+    } else if (this.findDuplicate(patch.gameId ?? entry.gameId, patch.platformId ?? entry.platformId, entry.userId, id)) {
+      cause = 'This game is already in your library on this platform.';
+    }
+
+    if (cause) {
+      this.operationErrorService.recordError(id, operation, cause);
+      return undefined;
+    }
+
     let updated: GameLibraryEntry | undefined;
     this._entries.update((entries) =>
       entries.map((e) => {
@@ -102,7 +122,16 @@ export class GameLibraryService {
   }
 
   updateStatus(id: string, status: GameLibraryEntry['status']): GameLibraryEntry | undefined {
+    const entry = this.getEntryById(id);
+    if (!entry || entry.status === status) return entry;
     return this.updateEntry(id, { status });
+  }
+
+  private findDuplicate(gameId: string, platformId: string, userId: string, exceptId?: string): GameLibraryEntry | undefined {
+    return this._entries().find((entry) =>
+      !entry.deletedAt && entry.id !== exceptId && entry.userId === userId &&
+      entry.gameId === gameId && entry.platformId === platformId,
+    );
   }
 
   softDeleteEntry(id: string): void {
@@ -111,43 +140,5 @@ export class GameLibraryService {
         e.id === id ? { ...e, deletedAt: new Date(), updatedAt: new Date() } : e,
       ),
     );
-  }
-
-  addGame(game: Omit<Game, 'id'>): Game {
-    const newGame: Game = {
-      ...game,
-      id: crypto.randomUUID(),
-    };
-    this._games.update((games) => [...games, newGame]);
-    return newGame;
-  }
-
-  updateGame(id: string, patch: Partial<Game>): void {
-    this._games.update((games) =>
-      games.map((g) => (g.id === id ? { ...g, ...patch } : g)),
-    );
-  }
-
-  deleteGame(id: string): void {
-    this._games.update((games) => games.filter((g) => g.id !== id));
-  }
-
-  addPlatform(platform: Omit<Platform, 'id'>): Platform {
-    const newPlatform: Platform = {
-      ...platform,
-      id: crypto.randomUUID(),
-    };
-    this._platforms.update((platforms) => [...platforms, newPlatform]);
-    return newPlatform;
-  }
-
-  updatePlatform(id: string, patch: Partial<Platform>): void {
-    this._platforms.update((platforms) =>
-      platforms.map((p) => (p.id === id ? { ...p, ...patch } : p)),
-    );
-  }
-
-  deletePlatform(id: string): void {
-    this._platforms.update((platforms) => platforms.filter((p) => p.id !== id));
   }
 }

@@ -5,6 +5,9 @@ import { MatTableModule } from '@angular/material/table';
 import { MatChipsModule } from '@angular/material/chips';
 import { OperationErrorService } from '../../services/operation-error.service';
 import { GameLibraryService } from '../../services/game-library.service';
+import { GameService } from '../../services/game.service';
+import { PlatformService } from '../../services/platform.service';
+import { UserService } from '../../services/user.service';
 import { AuthService } from '../../services/auth.service';
 
 @Component({
@@ -15,7 +18,7 @@ import { AuthService } from '../../services/auth.service';
     <div class="flex flex-col gap-6">
       <div class="flex flex-col gap-1">
         <h2 class="text-2xl font-bold text-gray-800">Operation Error History</h2>
-        <p class="text-sm text-gray-500">Audit trail of failed scheduled and background operations</p>
+        <p class="text-sm text-gray-500">Sample errors and failed operations from this session</p>
       </div>
 
       <mat-card>
@@ -28,10 +31,19 @@ import { AuthService } from '../../services/auth.service';
               </td>
             </ng-container>
 
-            <ng-container matColumnDef="resourceId">
+            <ng-container matColumnDef="user">
+              <th mat-header-cell *matHeaderCellDef>User</th>
+              <td mat-cell *matCellDef="let err" class="text-gray-700">
+                {{ err.ownerName }}
+                <span class="block text-xs text-gray-500">{{ err.ownerEmail }}</span>
+              </td>
+            </ng-container>
+
+            <ng-container matColumnDef="gameEntryId">
               <th mat-header-cell *matHeaderCellDef>Game Entry</th>
               <td mat-cell *matCellDef="let err" class="font-medium text-gray-900">
-                {{ entryTitle(err.resourceId) }}
+                {{ err.gameTitle }} @if (err.platformName) { ({{ err.platformName }}) }
+                <span class="block text-xs text-gray-500">Entry ID: {{ err.gameEntryId }}</span>
               </td>
             </ng-container>
 
@@ -56,7 +68,7 @@ import { AuthService } from '../../services/auth.service';
             <tr mat-header-row *matHeaderRowDef="displayedColumns"></tr>
             <tr mat-row *matRowDef="let row; columns: displayedColumns;"></tr>
             <tr class="mat-row" *matNoDataRow>
-              <td class="mat-cell px-4 py-8 text-center text-gray-500" colspan="4">
+              <td class="mat-cell px-4 py-8 text-center text-gray-500" colspan="5">
                 No errors recorded.
               </td>
             </tr>
@@ -69,25 +81,29 @@ import { AuthService } from '../../services/auth.service';
 export class OperationErrorsComponent {
   private errorService = inject(OperationErrorService);
   private library = inject(GameLibraryService);
+  private gameService = inject(GameService);
+  private platformService = inject(PlatformService);
+  private userService = inject(UserService);
   private auth = inject(AuthService);
 
-  readonly displayedColumns: string[] = ['timestamp', 'resourceId', 'operation', 'cause'];
+  readonly displayedColumns: string[] = ['timestamp', 'user', 'gameEntryId', 'operation', 'cause'];
 
   errors = computed(() => {
     const user = this.auth.currentUser();
     const isAdmin = user?.role === 'ADMIN';
-    return this.errorService.getErrorsFor(user?.id ?? null, isAdmin, this.buildEntryUserMap());
+    const entries = this.library.entries();
+    const entryUsers = new Map(entries.map((entry) => [entry.id, entry.userId]));
+
+    return this.errorService.getErrorsFor(user?.id ?? null, isAdmin, entryUsers).map((error) => {
+      const entry = entries.find((item) => item.id === error.gameEntryId);
+      const owner = this.userService.users().find((item) => item.id === entry?.userId);
+      return {
+        ...error,
+        ownerName: owner ? `${owner.firstName} ${owner.lastName}` : entry?.userId ?? 'Unknown user',
+        ownerEmail: owner?.email ?? '',
+        gameTitle: entry ? this.gameService.getGame(entry.gameId)?.title ?? entry.gameId : 'Unknown entry',
+        platformName: entry ? this.platformService.getPlatform(entry.platformId)?.name ?? entry.platformId : '',
+      };
+    });
   });
-
-  private buildEntryUserMap(): Map<string, string> {
-    const map = new Map<string, string>();
-    this.library.entries().forEach((e) => map.set(e.id, e.userId));
-    return map;
-  }
-
-  entryTitle(entryId: string): string {
-    const entry = this.library.entries().find((e) => e.id === entryId);
-    if (!entry) return entryId;
-    return this.library.games().find((g) => g.id === entry.gameId)?.title ?? entryId;
-  }
 }

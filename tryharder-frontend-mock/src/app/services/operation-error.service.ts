@@ -10,6 +10,18 @@ export class OperationErrorService {
     return this._errors.asReadonly();
   }
 
+  recordError(gameEntryId: string, operation: string, cause: string): OperationError {
+    const error: OperationError = {
+      id: crypto.randomUUID(),
+      timestamp: new Date(),
+      gameEntryId,
+      operation,
+      cause,
+    };
+    this._errors.update((errors) => [error, ...errors]);
+    return error;
+  }
+
   getErrorsFor(
     userId: string | null,
     isAdmin: boolean,
@@ -17,7 +29,7 @@ export class OperationErrorService {
   ): OperationError[] {
     return this._errors().filter((err) => {
       if (isAdmin) return true;
-      return entryUserMap.get(err.resourceId) === userId;
+      return entryUserMap.get(err.gameEntryId) === userId;
     });
   }
 }

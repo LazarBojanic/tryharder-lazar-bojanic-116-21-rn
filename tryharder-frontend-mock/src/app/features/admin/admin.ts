@@ -12,6 +12,8 @@ import { MatIconModule } from '@angular/material/icon';
 import { UserService } from '../../services/user.service';
 import { AuthService } from '../../services/auth.service';
 import { GameLibraryService } from '../../services/game-library.service';
+import { GameService } from '../../services/game.service';
+import { PlatformService } from '../../services/platform.service';
 import { DeveloperService } from '../../services/developer.service';
 import { GenreService } from '../../services/genre.service';
 import { User, UserRole } from '../../models/user.model';
@@ -502,7 +504,7 @@ export type AdminTab = 'users' | 'entries' | 'games' | 'developers' | 'platforms
                       </tr>
                     </thead>
                     <tbody class="divide-y divide-gray-100">
-                      @for (game of gameLibrary.games(); track game.id) {
+                      @for (game of gameService.games(); track game.id) {
                         <tr class="hover:bg-gray-50/50">
                           <td class="px-4 py-3 font-medium text-gray-900">{{ game.title }}</td>
                           <td class="px-4 py-3">{{ game.releaseYear }}</td>
@@ -768,7 +770,7 @@ export type AdminTab = 'users' | 'entries' | 'games' | 'developers' | 'platforms
                       </tr>
                     </thead>
                     <tbody class="divide-y divide-gray-100">
-                      @for (platform of gameLibrary.platforms(); track platform.id) {
+                      @for (platform of platformService.platforms(); track platform.id) {
                         <tr class="hover:bg-gray-50/50">
                           <td class="px-4 py-3 font-medium text-gray-900">{{ platform.name }}</td>
                           <td class="px-4 py-3">
@@ -922,6 +924,8 @@ export class AdminComponent {
   readonly userService = inject(UserService);
   readonly auth = inject(AuthService);
   readonly gameLibrary = inject(GameLibraryService);
+  readonly gameService = inject(GameService);
+  readonly platformService = inject(PlatformService);
   readonly developerService = inject(DeveloperService);
   readonly genreService = inject(GenreService);
 
@@ -1077,9 +1081,9 @@ export class AdminComponent {
       ...(this.gameForm.coverImageUrl ? { coverImageUrl: this.gameForm.coverImageUrl } : {}),
     };
     if (this.editingGame()) {
-      this.gameLibrary.updateGame(this.editingGame()!.id, payload);
+      this.gameService.updateGame(this.editingGame()!.id, payload);
     } else {
-      this.gameLibrary.addGame(payload);
+      this.gameService.addGame(payload);
     }
     this.cancelGameForm();
   }
@@ -1098,7 +1102,7 @@ export class AdminComponent {
 
   deleteGame(id: string): void {
     if (confirm('Are you sure you want to delete this game?')) {
-      this.gameLibrary.deleteGame(id);
+      this.gameService.deleteGame(id);
     }
   }
 
@@ -1198,9 +1202,9 @@ export class AdminComponent {
       return;
     }
     if (this.editingPlatform()) {
-      this.gameLibrary.updatePlatform(this.editingPlatform()!.id, { ...this.platformForm });
+      this.platformService.updatePlatform(this.editingPlatform()!.id, { ...this.platformForm });
     } else {
-      this.gameLibrary.addPlatform({ ...this.platformForm });
+      this.platformService.addPlatform({ ...this.platformForm });
     }
     this.cancelPlatformForm();
   }
@@ -1215,7 +1219,7 @@ export class AdminComponent {
 
   deletePlatform(id: string): void {
     if (confirm('Are you sure you want to delete this platform?')) {
-      this.gameLibrary.deletePlatform(id);
+      this.platformService.deletePlatform(id);
     }
   }
 
@@ -1285,12 +1289,12 @@ export class AdminComponent {
   }
 
   entryGame(entry: GameLibraryEntry): Game | undefined {
-    return this.gameLibrary.getGame(entry.gameId);
+    return this.gameService.getGame(entry.gameId);
   }
 
   entryPlatformName(entry: GameLibraryEntry): string {
     if (!entry.platformId) return '—';
-    return this.gameLibrary.getPlatform(entry.platformId)?.name ?? entry.platformId;
+    return this.platformService.getPlatform(entry.platformId)?.name ?? entry.platformId;
   }
 
   entryOwnerName(entry: GameLibraryEntry): string {

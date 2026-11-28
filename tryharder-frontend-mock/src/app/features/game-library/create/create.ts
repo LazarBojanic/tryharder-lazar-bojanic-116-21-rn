@@ -8,6 +8,8 @@ import { MatSelectModule } from '@angular/material/select';
 import { MatButtonModule } from '@angular/material/button';
 import { MatIconModule } from '@angular/material/icon';
 import { GameLibraryService } from '../../../services/game-library.service';
+import { GameService } from '../../../services/game.service';
+import { PlatformService } from '../../../services/platform.service';
 import { DeveloperService } from '../../../services/developer.service';
 import { AuthService } from '../../../services/auth.service';
 import {GAME_ENTRY_PERMISSIONS} from '../../../models/permission.model';
@@ -37,7 +39,7 @@ import {GAME_ENTRY_PERMISSIONS} from '../../../models/permission.model';
               <mat-label>Game</mat-label>
               <mat-select [(ngModel)]="selectedGameId" name="game" required>
                 <mat-option value="" disabled>Select a game</mat-option>
-                @for (game of library.games(); track game.id) {
+                @for (game of gameService.games(); track game.id) {
                   <mat-option [value]="game.id">{{ game.title }} ({{ game.releaseYear }})</mat-option>
                 }
               </mat-select>
@@ -77,7 +79,7 @@ import {GAME_ENTRY_PERMISSIONS} from '../../../models/permission.model';
               <mat-label>Platform</mat-label>
               <mat-select [(ngModel)]="selectedPlatformId" name="platform" required>
                 <mat-option value="" disabled>Select a platform</mat-option>
-                @for (platform of library.platforms(); track platform.id) {
+                @for (platform of platformService.platforms(); track platform.id) {
                   <mat-option [value]="platform.id">{{ platform.name }}</mat-option>
                 }
               </mat-select>
@@ -120,6 +122,8 @@ import {GAME_ENTRY_PERMISSIONS} from '../../../models/permission.model';
 })
 export class GameLibraryCreateComponent {
   readonly library = inject(GameLibraryService);
+  readonly gameService = inject(GameService);
+  readonly platformService = inject(PlatformService);
   private developerService = inject(DeveloperService);
   private auth = inject(AuthService);
   private router = inject(Router);
@@ -130,7 +134,7 @@ export class GameLibraryCreateComponent {
 
   selectedGame = computed(() => {
     if (!this.selectedGameId) return undefined;
-    return this.library.games().find((g) => g.id === this.selectedGameId);
+    return this.gameService.getGame(this.selectedGameId);
   });
 
   selectedDeveloper = computed(() => {
@@ -158,8 +162,12 @@ export class GameLibraryCreateComponent {
       this.error.set('You must be logged in.');
       return;
     }
-    this.library.createEntry(this.selectedGameId, this.selectedPlatformId, user.id);
-    this.router.navigate(['/library/search']);
+    const entry = this.library.createEntry(this.selectedGameId, this.selectedPlatformId, user.id);
+    if (entry) {
+      this.router.navigate(['/library/search']);
+    } else {
+      this.error.set('This game is already in your library on this platform. Check Operation Error History for details.');
+    }
   }
 
   cancel(): void {

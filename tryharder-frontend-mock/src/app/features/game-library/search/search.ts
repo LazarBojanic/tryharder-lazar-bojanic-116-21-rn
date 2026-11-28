@@ -11,6 +11,8 @@ import { MatIconModule } from '@angular/material/icon';
 import { MatButtonModule } from '@angular/material/button';
 import { MatSelectModule } from '@angular/material/select';
 import { GameLibraryService, EntryFilter } from '../../../services/game-library.service';
+import { GameService } from '../../../services/game.service';
+import { PlatformService } from '../../../services/platform.service';
 import { DeveloperService } from '../../../services/developer.service';
 import { AuthService } from '../../../services/auth.service';
 import {GameStatus, GameLibraryEntry, allGameStatuses} from '../../../models/game-entry.model';
@@ -181,7 +183,7 @@ import { GAME_ENTRY_PERMISSIONS, Permission } from '../../../models/permission.m
                         name="editPlatform"
                         [disabled]="!canUpdate()"
                       >
-                        @for (p of library.platforms(); track p.id) {
+                        @for (p of platformService.platforms(); track p.id) {
                           <mat-option [value]="p.id">{{ p.name }}</mat-option>
                         }
                       </mat-select>
@@ -235,9 +237,12 @@ import { GAME_ENTRY_PERMISSIONS, Permission } from '../../../models/permission.m
                     <span>Last Updated: {{ entry.updatedAt | date: 'medium' }}</span>
                   </div>
 
-                  @if (editMessage()) {
-                    <div class="rounded bg-green-50 p-3 text-sm text-green-700 border border-green-200">
-                      {{ editMessage() }}
+                  @if (editMessage(); as message) {
+                    <div
+                      class="rounded p-3 text-sm border"
+                      [class]="message.error ? 'bg-red-50 text-red-700 border-red-200' : 'bg-green-50 text-green-700 border-green-200'"
+                    >
+                      {{ message.text }}
                     </div>
                   }
 
@@ -419,6 +424,8 @@ import { GAME_ENTRY_PERMISSIONS, Permission } from '../../../models/permission.m
 })
 export class GameLibrarySearchComponent {
   readonly library = inject(GameLibraryService);
+  private gameService = inject(GameService);
+  readonly platformService = inject(PlatformService);
   private developerService = inject(DeveloperService);
   readonly auth = inject(AuthService);
   protected readonly allGameStatuses = allGameStatuses;
@@ -439,12 +446,12 @@ export class GameLibrarySearchComponent {
   readonly dateTo = signal('');
 
   readonly selectedEntry = signal<GameLibraryEntry | null>(null);
-  readonly editMessage = signal('');
+  readonly editMessage = signal<{ text: string; error: boolean } | null>(null);
 
   editForm = {
     platformId: '',
     rating: null as number | null,
-    playtimeMinutes: 0,
+    playtimeMinutes: 0 as number | null,
     notes: '',
   };
 
@@ -476,11 +483,11 @@ export class GameLibrarySearchComponent {
   }
 
   platformName(platformId: string): string {
-    return this.library.platforms().find((p) => p.id === platformId)?.name ?? platformId;
+    return this.platformService.platforms().find((p) => p.id === platformId)?.name ?? platformId;
   }
 
   getGame(gameId: string): Game | undefined {
-    return this.library.games().find((g) => g.id === gameId);
+    return this.gameService.getGame(gameId);
   }
 
   getDeveloper(developerName: string): Developer | undefined {
@@ -513,7 +520,7 @@ export class GameLibrarySearchComponent {
 
   openEntryDetails(entry: GameLibraryEntry): void {
     this.selectedEntry.set(entry);
-    this.editMessage.set('');
+    this.editMessage.set(null);
     this.editForm = {
       platformId: entry.platformId,
       rating: entry.rating,
@@ -524,7 +531,7 @@ export class GameLibrarySearchComponent {
 
   closeEntryDetails(): void {
     this.selectedEntry.set(null);
-    this.editMessage.set('');
+    this.editMessage.set(null);
   }
 
   onUpdateStatus(entry: GameLibraryEntry, status: GameStatus): void {
@@ -532,7 +539,9 @@ export class GameLibrarySearchComponent {
     const updated = this.library.updateStatus(entry.id, status);
     if (updated) {
       this.selectedEntry.set(updated);
-      this.editMessage.set(`Status updated to ${status}.`);
+      this.editMessage.set({ text: `Status updated to ${status}.`, error: false });
+    } else {
+      this.editMessage.set({ text: 'Status update failed. Check Operation Error History for details.', error: true });
     }
   }
 
@@ -541,12 +550,14 @@ export class GameLibrarySearchComponent {
     const updated = this.library.updateEntry(entry.id, {
       platformId: this.editForm.platformId,
       rating: this.editForm.rating,
-      playtimeMinutes: Number(this.editForm.playtimeMinutes) || 0,
+      playtimeMinutes: this.editForm.playtimeMinutes ?? NaN,
       notes: this.editForm.notes || null,
     });
     if (updated) {
       this.selectedEntry.set(updated);
-      this.editMessage.set('Entry details saved successfully!');
+      this.editMessage.set({ text: 'Entry details saved successfully!', error: false });
+    } else {
+      this.editMessage.set({ text: 'Saving failed. Check Operation Error History for details.', error: true });
     }
   }
 
@@ -569,7 +580,7 @@ export class GameLibrarySearchComponent {
     return `${mins}m`;
   }
 
-  formatPlaytimeHours(minutes: number): string {
+  formatPlaytimeHours(minutes: number | null): string {
     const m = Number(minutes) || 0;
     const hrs = (m / 60).toFixed(1);
     return `${hrs} hrs`;
